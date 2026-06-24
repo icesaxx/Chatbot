@@ -86,19 +86,66 @@ const parseLibreChatStream = (streamText: string): SendLibreChatMessageResult =>
           data.isCreatedByUser === true ||
           data.message?.isCreatedByUser === true ||
           data.role === "user" ||
-          data.message?.role === "user";
-        const nextText = isUserEcho
-          ? ""
-          : data.responseMessage?.text ??
-            data.responseMessage?.content ??
-            data.finalMessage?.text ??
-            data.finalMessage?.content ??
-            data.text ??
-            data.response ??
-            data.message?.text ??
-            data.message?.content ??
-            data.choices?.[0]?.message?.content ??
-            data.choices?.[0]?.delta?.content;
+          data.message?.role === "user" ||
+          data.sender === "User";
+
+        const extractText = (value: unknown): string | null => {
+          if (typeof value === "string") {
+            return value;
+          }
+
+          if (Array.isArray(value)) {
+            const joined = value
+              .map((entry) => extractText(entry))
+              .filter((entry): entry is string => Boolean(entry))
+              .join("\n");
+            return joined || null;
+          }
+
+          if (value && typeof value === "object") {
+            const record = value as Record<string, unknown>;
+            if (typeof record.text === "string") {
+              return record.text;
+            }
+            if (typeof record.content === "string") {
+              return record.content;
+            }
+            if (typeof record.message === "string") {
+              return record.message;
+            }
+            if (record.message && typeof record.message === "object") {
+              const nestedText = extractText(record.message);
+              if (nestedText) {
+                return nestedText;
+              }
+            }
+            if (record.content && typeof record.content === "object") {
+              const nestedText = extractText(record.content);
+              if (nestedText) {
+                return nestedText;
+              }
+            }
+          }
+
+          return null;
+        };
+
+        const candidateText = [
+          data.responseMessage,
+          data.finalMessage,
+          data.message,
+          data.choices?.[0]?.message,
+          data.choices?.[0]?.delta,
+          data.result,
+          data.response,
+          data.text,
+          data.content,
+          data.message?.content,
+        ]
+          .map((entry) => extractText(entry))
+          .find((entry): entry is string => Boolean(entry));
+
+        const nextText = isUserEcho ? "" : candidateText;
 
         if (typeof nextText === "string") {
           text = nextText;

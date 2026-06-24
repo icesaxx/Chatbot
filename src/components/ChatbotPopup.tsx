@@ -195,6 +195,120 @@ const formatAssistantText = (text: string) => {
   return paragraphs.length > 0 ? paragraphs : [text];
 };
 
+const normalizeAssistantText = (text: string) =>
+  text
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/(^|\n)\s*\*\s?/g, "$1• ")
+    .replace(/^\s*[-•]\s?/gm, "• ")
+    .replace(/\*/g, "")
+    .trim();
+
+const tryRenderTable = (paragraph: string, index: number) => {
+  const lines = normalizeAssistantText(paragraph)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) {
+    return null;
+  }
+
+  const rows = lines
+    .map((line) => {
+      if (!line.includes("|")) {
+        return null;
+      }
+
+      const cells = line
+        .split("|")
+        .map((cell) => cell.trim())
+        .filter((cell) => cell.length > 0);
+
+      if (cells.length < 2) {
+        return null;
+      }
+
+      return cells;
+    })
+    .filter((row): row is string[] => row !== null);
+
+  if (rows.length < 2) {
+    return null;
+  }
+
+  const firstColumnCount = rows[0].length;
+  const isConsistentTable = rows.every((row) => row.length === firstColumnCount);
+
+  if (!isConsistentTable || firstColumnCount < 2) {
+    return null;
+  }
+
+  const header = rows[0];
+  const bodyRows = rows.slice(1);
+
+  return (
+    <table key={`${paragraph}-${index}`} className="my-2 w-full border-collapse text-sm">
+      <thead>
+        <tr>
+          {header.map((cell, cellIndex) => (
+            <th
+              key={`${paragraph}-${index}-header-${cellIndex}`}
+              className="border border-slate-300 bg-slate-100 px-2 py-1 text-left font-semibold"
+            >
+              {cell}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {bodyRows.map((row, rowIndex) => (
+          <tr key={`${paragraph}-${index}-row-${rowIndex}`}>
+            {row.map((cell, cellIndex) => (
+              <td
+                key={`${paragraph}-${index}-cell-${rowIndex}-${cellIndex}`}
+                className="border border-slate-300 px-2 py-1 align-top"
+              >
+                {cell}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+};
+
+const renderAssistantParagraph = (paragraph: string, index: number) => {
+  const table = tryRenderTable(paragraph, index);
+
+  if (table) {
+    return table;
+  }
+
+  const lines = normalizeAssistantText(paragraph).split("\n");
+
+  return (
+    <div key={`${paragraph}-${index}`} className="block whitespace-pre-wrap">
+      {lines.map((line, lineIndex) => {
+        const trimmedLine = line.trim();
+
+        if (!trimmedLine) {
+          return null;
+        }
+
+        const isHeader = lineIndex === 0 && lines.length > 1 && !trimmedLine.startsWith("•");
+
+        return (
+          <div key={`${line}-${lineIndex}`} className={isHeader ? "mt-1 font-semibold" : ""}>
+            {trimmedLine}
+            {lineIndex < lines.length - 1 ? <br /> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 const renderMessageText = (text: string, role: LibreChatMessage["role"]) => {
   if (role === "user") {
     return <span className="whitespace-pre-wrap">{text}</span>;
@@ -202,11 +316,9 @@ const renderMessageText = (text: string, role: LibreChatMessage["role"]) => {
 
   return (
     <span className="block space-y-3">
-      {formatAssistantText(text).map((paragraph, index) => (
-        <span key={`${paragraph}-${index}`} className="block whitespace-pre-wrap">
-          {paragraph}
-        </span>
-      ))}
+      {formatAssistantText(normalizeAssistantText(text)).map((paragraph, index) =>
+        renderAssistantParagraph(paragraph, index),
+      )}
     </span>
   );
 };
